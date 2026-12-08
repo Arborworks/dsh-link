@@ -18,10 +18,12 @@ import java.util.function.Supplier;
 final class HttpSharedStore implements SharedStore {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private final LinkService link;
+    private final java.util.function.Predicate<java.util.UUID> optedOut;
     private final ExecutorService pool = LinkService.pool("dsh-link-shared");
 
-    HttpSharedStore(LinkService link) {
+    HttpSharedStore(LinkService link, java.util.function.Predicate<java.util.UUID> optedOut) {
         this.link = link;
+        this.optedOut = optedOut;
     }
 
     @Override
@@ -32,6 +34,15 @@ final class HttpSharedStore implements SharedStore {
     static boolean validNamespace(String ns) {
         return ns.equals("homes") || ns.equals("warps") || ns.equals("profiles")
                 || (ns.startsWith("mod:") && ns.length() > 4 && ns.substring(4).matches("[a-z0-9_-]{1,64}"));
+    }
+
+    /** Profile keys are player UUIDs; a key that is not a UUID is not a player. */
+    private boolean isOptedOut(String key) {
+        try {
+            return optedOut.test(java.util.UUID.fromString(key));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static String enc(String s) {
@@ -97,6 +108,9 @@ final class HttpSharedStore implements SharedStore {
 
     @Override
     public CompletableFuture<Versioned> put(String ns, String key, Map<String, Object> value, Long ifVersion) {
+        if (ns.equals("profiles") && isOptedOut(key)) {
+            return CompletableFuture.failedFuture(new StoreException("opted_out", "this player opted out of dsh-link"));
+        }
         return run(ns, () -> {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("v", 1);

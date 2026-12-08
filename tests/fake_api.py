@@ -5,7 +5,8 @@ every request as one JSON line in --log: {seq, server, method, path, query, body
   fake_api.py --port 25607 --log requests.jsonl --token s1=tok-s1 --token s2=tok-s2 [--poll-seconds 2]
               [--disable shared|link|events|status]... [--longpoll 3]
 
-Each --token NAME=TOKEN is one server of ONE tenant (shared data is per tenant). Test-only extras, no auth:
+Each --token NAME=TOKEN is one server of ONE tenant (shared data is per tenant). Player privacy (PUT/GET /v1/link/players/{uuid}/privacy) is stored but, deliberately, events of opted-out
+players are NOT dropped here, so a test can prove the mod itself sends none. Test-only extras, no auth:
 POST /_test/chat {"server","name","text"} injects a relayed chat message; GET /_test/requests dumps the log.
 """
 import argparse
@@ -35,6 +36,7 @@ class State:
         self.data = {}  # (namespace, key) -> (value, version, updated_at)
         self.chat = []  # list of messages, cursor = index + 1
         self.requests = []
+        self.opt_out = set()  # player uuids, per tenant (one tenant here)
         self.disabled = set(args.disable)
 
     def record(self, entry):
@@ -131,6 +133,16 @@ def make_handler(state):
                     return self.reply(204)
                 if method == "GET":
                     return self.chat_get(query, server)
+            if path.startswith("/v1/link/players/") and path.endswith("/privacy"):
+                uuid = path[len("/v1/link/players/"):-len("/privacy")]
+                with state.lock:
+                    if method == "PUT":
+                        if not isinstance(body, dict) or not isinstance(body.get("opt_out"), bool):
+                            return self.error(400, "bad_request", "opt_out must be a boolean")
+                        (state.opt_out.add if body["opt_out"] else state.opt_out.discard)(uuid)
+                        return self.reply(204)
+                    if method == "GET":
+                        return self.reply(200, {"v": 1, "opt_out": uuid in state.opt_out})
             if path.startswith("/v1/link/shared"):
                 return self.shared(method, path, query, body)
             self.error(404, "not_found", path)

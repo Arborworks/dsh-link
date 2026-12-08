@@ -21,7 +21,17 @@ All bodies carry `"v": 1` and go to `DSH_API_URL` with `Authorization: Bearer <t
 | `POST /v1/link/signal` | last player left (`empty`), shutdown began (`stopping`), a world save finished (`saved`, only if Arbor has the hook) | kind, time | player data |
 | `POST /v1/link/events` (batched) | join, leave, death, advancement (only if Arbor has the hook) | kind, time, player UUID and name, death message or advancement title | IP addresses, positions, chat |
 | `PUT/GET/DELETE /v1/link/shared/...` | `/warp`, or another mod using `SharedStore` | what that mod stores (warps: dimension, coordinates, who set it) | |
+| `PUT/GET /v1/link/players/{uuid}/privacy` | `/dsh privacy off\|on` (PUT), and at a player's join (GET, or PUT again if they opted out locally) | the player's UUID and the opt-out flag | |
 | `POST` and `GET /v1/link/chat` | only with `chat_relay=true` | player UUID, name and text of chat messages | commands |
+
+**Player opt-out.** Every player can run `/dsh privacy off` (and `on`, `status`). An opted-out player is only
+part of the anonymous counts: no join, leave, death or advancement events, no chat relay, no writes to the
+shared `profiles` namespace (a `SharedStore.put` there fails with `opted_out`). The choice is saved at once in a
+local side file (`arbor-data/dsh-link/`), so it holds while dsh-api is unreachable, and is sent to dsh-api, which
+also drops that player's events and records server-side. Their join event, if already sent before they opted
+out, is for dsh-api to delete (opt-out deletes the player's stored events). dsh-link never asks for a server to
+sleep: sleeping stays with the router, dsh-link only reports `empty`, `saved` and `stopping`. Events go wherever
+dsh-api sends them (the tenant's own webhook, if set); the mod does not know or care.
 
 Features are gated by what the API's hello reply allows (`status`, `events`, `shared`): a feature the tenant
 has not enabled is never called, and its data is dropped.
@@ -72,7 +82,8 @@ servers (`ARBOR_PORT`, +1; the fake API on +2). On server `s1` a scripted client
 chats, is killed and leaves; the check asserts the API received hello, status with 1 then 0 players, the
 `empty` signal, join/leave/death events (no IPs), the chat message, the warp, and `stopping`. Server `s2` (same
 tenant) then relays an injected chat message and a client runs `/warp go base`, which works from the data
-set on `s1`. Game files are never in this repo (`MC_SERVER_JAR`, EULA via `ARBOR_EULA_FILE`, see `check.sh`).
+set on `s1`; finally a client runs `/dsh privacy off` and is killed: the API receives the opt-out and no
+leave, death or chat about that player. Game files are never in this repo (`MC_SERVER_JAR`, EULA via `ARBOR_EULA_FILE`, see `check.sh`).
 On pull requests the check runs through localci (`.github/workflows/check.yml`; skipped on GitHub by its `if`).
 
 ## Install

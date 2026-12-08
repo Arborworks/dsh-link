@@ -44,7 +44,9 @@ public final class DshLink implements ArborMod {
         int[] max = {readMaxPlayers()};
         LinkService link = new LinkService(cfg, new ApiClient(cfg.apiUrl(), cfg.token()), state, log,
                 () -> hello(ctx), () -> max[0]);
-        HttpSharedStore store = new HttpSharedStore(link);
+        
+        Privacy privacy = new Privacy(ctx, main, link);
+        HttpSharedStore store = new HttpSharedStore(link, privacy::optedOut);
         ctx.services().provide(SharedStore.class, store);
 
         Events ev = ctx.events();
@@ -53,19 +55,34 @@ public final class DshLink implements ArborMod {
             state.tick();
             main.drain();
         });
+        privacy.register();
         ev.onPlayerJoin(p -> {
             state.joined(p.uuid());
-            link.event("join", p.uuid(), p.name(), "");
+            privacy.onJoin(p.uuid(), () -> {
+                if (!privacy.optedOut(p.uuid())) {
+                    link.event("join", p.uuid(), p.name(), "");
+                }
+            });
         });
         ev.onPlayerLeave(p -> {
             boolean wasLast = state.left(p.uuid());
-            link.event("leave", p.uuid(), p.name(), "");
+            if (!privacy.optedOut(p.uuid())) {
+                link.event("leave", p.uuid(), p.name(), "");
+            }
             if (wasLast) {
                 link.signal("empty");
             }
         });
-        ev.onPlayerDeath(d -> link.event("death", d.player().uuid(), d.player().name(), d.message()));
-        ev.onChat(c -> link.chat(c.player().uuid(), c.player().name(), c.text()));
+        ev.onPlayerDeath(d -> {
+            if (!privacy.optedOut(d.player().uuid())) {
+                link.event("death", d.player().uuid(), d.player().name(), d.message());
+            }
+        });
+        ev.onChat(c -> {
+            if (!privacy.optedOut(c.player().uuid())) {
+                link.chat(c.player().uuid(), c.player().name(), c.text());
+            }
+        });
         ev.onServerStopping(s -> link.stopping());
 
         // Arbor additions that may not exist in this loader yet (lane "hooks"): found by name, else skipped.
@@ -73,7 +90,7 @@ public final class DshLink implements ArborMod {
             state.saved();
             link.signal("saved");
         });
-        boolean adv = Reflect.listen(ev, "onAdvancement", o -> advancement(link, o));
+        boolean adv = Reflect.listen(ev, "onAdvancement", o -> advancement(link, privacy, o));
         boolean hasStats = Reflect.hasStats();
         ev.onServerStarted(s -> {
             Optional<Object> st = Reflect.stats(s);
@@ -106,7 +123,7 @@ public final class DshLink implements ArborMod {
         }
     }
 
-    private static void advancement(LinkService link, Object event) {
+    private static void advancement(LinkService link, Privacy privacy, Object event) {
         // TODO(lane A): confirm the shape of the advancement event; probed by accessor names player()/title()/id().
         Optional<Object> player = Reflect.call(event, "player");
         if (player.isEmpty()) {
@@ -118,6 +135,9 @@ public final class DshLink implements ArborMod {
             return;
         }
         String detail = Reflect.call(event, "title").or(() -> Reflect.call(event, "id")).map(String::valueOf).orElse("");
+        if (privacy.optedOut(id)) {
+            return;
+        }
         link.event("advancement", id, String.valueOf(name), detail);
     }
 

@@ -3,7 +3,7 @@
 
   assert_requests.py LOG CHECK [ARGS...] [--wait 30]
 Checks: hello SERVER | status_1_then_0 SERVER | signal SERVER KIND | events SERVER | chat_sent SERVER TEXT
-        | warp_put SERVER NAME | warp_get SERVER NAME | readback API_URL TOKEN NAME EXPECT_SERVER | no_pii
+        | warp_put SERVER NAME | warp_get SERVER NAME | opt_out SERVER NAME | events_of SERVER NAME | readback API_URL TOKEN NAME EXPECT_SERVER | no_pii
 """
 import json
 import sys
@@ -95,6 +95,34 @@ def check_warp_put(reqs, server, name):
 def check_warp_get(reqs, server, name):
     gs = [r for r in by(reqs, server, "/v1/link/shared/warps/" + name, "GET") if r["status"] == 200]
     return ("GET warps/%s by %s -> 200" % (name, server)) if gs else None
+
+
+def check_opt_out(reqs, server, name):
+    """name opted out (PUT opt_out=true) and, from then on, the mod sent no leave/death/chat about them."""
+    puts = [r for r in reqs if r["server"] == server and r["method"] == "PUT" and r["path"].endswith("/privacy")
+            and r["body"].get("opt_out") is True and r["status"] == 204]
+    if not puts:
+        return None
+    uuid = puts[0]["path"].split("/")[4]
+    t0 = puts[0]["t"]
+    # the mod's own events are only sent after the opt-out is known; wait for the leave of a later bot too
+    mine = []
+    for r in by(reqs, server, "/v1/link/events"):
+        mine += [e for e in r["body"]["events"] if e["player"]["uuid"] == uuid]
+    bad = [e for e in mine if e["kind"] != "join"]
+    assert not bad, "events about an opted-out player: %s" % bad
+    chats = [r for r in by(reqs, server, "/v1/link/chat") if r["body"]["player"]["uuid"] == uuid]
+    assert not chats, chats
+    return "opt-out PUT for %s (%s); events about them after it: none (only the earlier join: %s)" % (name, uuid, [e["kind"] for e in mine])
+
+
+def check_events_of(reqs, server, name):
+    kinds = []
+    for r in by(reqs, server, "/v1/link/events"):
+        kinds += [e["kind"] for e in r["body"]["events"] if e["player"]["name"] == name]
+    if "join" in kinds and "leave" in kinds:
+        return "events for %s (not opted out) on %s: %s" % (name, server, kinds)
+    return None
 
 
 def check_no_pii(reqs):

@@ -100,6 +100,19 @@ echo "PROOF cross-server: s2 teleported DshBot2 to the warp set on s1"
 wait "$BOT_PID" || true
 cat bot2.log
 "${ASSERT[@]}" warp_get s2 base
+# the opt-out: DshBot3 runs /dsh privacy off, then is killed (a death) and leaves
+"${BOT[@]}" "$PORT2" DshBot3 25 "--run=dsh privacy off" > bot3.log 2>&1 &
+BOT_PID=$!
+wait_for 'privacy: DshBot3 opted out' 40
+echo "kill DshBot3" >&3
+wait_for 'DshBot3 left the game' 60
+wait "$BOT_PID" || true
+cat bot3.log
+expect 'Opted out' bot3.log "the opt-out reply"
+sleep 4                                     # let any (wrong) event batch reach the API
+"${ASSERT[@]}" opt_out s2 DshBot3
+# non-vacuous: the same flow for DshBot2 (not opted out) did produce leave events on s2
+"${ASSERT[@]}" events_of s2 DshBot2
 "${ASSERT[@]}" status_1_then_0 s2
 stop_server
 "${ASSERT[@]}" signal s2 stopping
