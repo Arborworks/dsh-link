@@ -21,9 +21,10 @@ step() { printf '\n== %s\n' "$*"; }
 step "build dsh-link.jar (against $ARBOR_REPO) and the arbor agent"
 ./gradlew --console=plain -q -ParborRepo="$ARBOR_REPO" jar
 (cd "$ARBOR_REPO" && ./gradlew --console=plain -q jars)
-unzip -l build/libs/dsh-link.jar | grep -q 'META-INF/services/dev.danielstephenson.arbor.api.ArborMod' \
+LISTING="$(unzip -l build/libs/dsh-link.jar)"  # not piped into grep -q: with pipefail, unzip's SIGPIPE fails it
+grep -q 'META-INF/services/dev.danielstephenson.arbor.api.ArborMod' <<<"$LISTING" \
   || { echo "dsh-link.jar has no service file" >&2; exit 1; }
-unzip -l build/libs/dsh-link.jar | grep -q 'arbor-mod.properties' \
+grep -q 'arbor-mod.properties' <<<"$LISTING" \
   || { echo "dsh-link.jar has no arbor-mod.properties" >&2; exit 1; }
 
 step "unit tests (JSON, backoff, bounded queue, API client, retries)"
