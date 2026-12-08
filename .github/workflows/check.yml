@@ -16,13 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # localci jobs get no GitHub credentials, so mc-arbor is cloned from the machine's own checkout
-      # (ARBOR_LOCAL_REPO, default /root/mc-arbor) at its last-fetched origin/main, printed below.
+      # (ARBOR_LOCAL_REPO, default $HOME/mc-arbor) at its last-fetched origin/main, printed below.
       - name: mc-arbor main (from the local checkout's origin/main; dsh-link builds and runs against it)
         run: |
-          SRC="${ARBOR_LOCAL_REPO:-/root/mc-arbor}"
+          SRC="${ARBOR_LOCAL_REPO:-$HOME/mc-arbor}"
           git clone -q --no-checkout "$SRC" "$RUNNER_TEMP/mc-arbor"
           git -C "$RUNNER_TEMP/mc-arbor" fetch -q "$SRC" refs/remotes/origin/main
           git -C "$RUNNER_TEMP/mc-arbor" checkout -q --detach FETCH_HEAD
           echo "mc-arbor at $(git -C "$RUNNER_TEMP/mc-arbor" log -1 --format='%h %s')"
       - name: check.sh (build against arbor, real 26.3 server with the bot)
-        run: ARBOR_REPO="$RUNNER_TEMP/mc-arbor" JAVA_HOME="${ARBOR_JDK:-/root/scratch/jdk25/jdk-25.0.5.1+2}" ./check.sh
+        run: ARBOR_REPO="$RUNNER_TEMP/mc-arbor" JAVA_HOME="${ARBOR_JDK:-$HOME/scratch/jdk25/jdk-25.0.5.1+2}" ./check.sh
