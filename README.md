@@ -3,7 +3,9 @@
 An [Arbor](https://github.com/Arborworks/arbor) mod that links an Arbor server to Dan's Server Hosting
 (DSH): live status for the portal, save and sleep signals, events for the DSH feed, and data shared
 across one tenant's servers (warps, chat, a store other mods can use). It uses Arbor's public API only;
-Arbor and the game know nothing about DSH. The wire format is the dsh-link contract (RFC 0045 draft).
+Arbor and the game know nothing about DSH. The wire format is the dsh-link contract of
+[RFC 0045](https://github.com/Stephenson-Software/rfcs/blob/main/rfcs/rfc_0045_arbor_server_type_dsh_link.md).
+It is only useful on a server hosted by DSH (or a platform that implements the same API); elsewhere it stays off.
 
 It is **opt-in**: without `DSH_API_URL` and `DSH_LINK_TOKEN` the mod logs one line and does nothing, and
 dsh-api answers `403 link_disabled` until the tenant turns the link on for that server (the mod then
@@ -68,7 +70,7 @@ The mod writes nothing into the world; removing it leaves a world as it was.
 
 ## Build and check
 
-Needs a JDK 25 and a checkout of Arbor (default `../mc-arbor`; `ARBOR_REPO=PATH` or `-ParborRepo=PATH`).
+Needs a JDK 25 (the game server needs Java 25) and a clone of [Arborworks/arbor](https://github.com/Arborworks/arbor) next to this repo (`../arbor`; `ARBOR_REPO=PATH` or `-ParborRepo=PATH` for another place).
 The mod compiles against that checkout's `api` (composite build); no dependencies, no test framework.
 
 ```sh
@@ -84,7 +86,7 @@ chats, is killed and leaves; the check asserts the API received hello, status wi
 tenant) then relays an injected chat message and a client runs `/warp go base`, which works from the data
 set on `s1`; finally a client runs `/dsh privacy off` and is killed: the API receives the opt-out and no
 leave, death or chat about that player. Game files are never in this repo (`MC_SERVER_JAR`, EULA via `ARBOR_EULA_FILE`, see `check.sh`).
-On pull requests the check runs through localci (`.github/workflows/check.yml`; skipped on GitHub by its `if`).
+The real-server part needs the official 26.3 server jar and an eula.txt you accepted, so on pull requests the maintainer's own runner runs it (`.github/workflows/check.yml`; that job is skipped on GitHub).
 
 ## Install
 

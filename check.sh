@@ -3,15 +3,16 @@
 # builds arbor's agent, runs the unit tests, then proves the mod on real 26.3 servers with a fake
 # dsh-api (scripts/run-dsh-link-test.sh), on fresh temporary worlds, deleted afterwards.
 #
-#   JAVA_HOME=<jdk 25> [ARBOR_REPO=<arbor checkout, default ../mc-arbor>] [ARBOR_PORT=25605] ./check.sh
+#   JAVA_HOME=<jdk 25> [ARBOR_REPO=<arbor checkout, default ../arbor, else ../mc-arbor>] [ARBOR_PORT=25605] ./check.sh
 #
 # Game files are never in this repo: MC_SERVER_JAR (default $ARBOR_DL/jar/server.jar, ARBOR_DL default
-# /root/scratch/arbor-dl). EULA: the server only starts if eula=true is in $ARBOR_EULA_FILE (the owner's
-# accepted file, default /root/scratch/arbor-server/eula.txt). ARBOR_SKIP_SERVER=1 stops after the unit tests.
+# /root/scratch/arbor-dl). EULA: the server only starts if eula=true is in $ARBOR_EULA_FILE (a file you
+# accepted, default /root/scratch/arbor-server/eula.txt). ARBOR_SKIP_SERVER=1 stops after the unit tests.
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 25}"
-export ARBOR_REPO="$(cd "${ARBOR_REPO:-../mc-arbor}" && pwd)"
+if [ -z "${ARBOR_REPO:-}" ]; then ARBOR_REPO=../arbor; [ -d "$ARBOR_REPO" ] || ARBOR_REPO=../mc-arbor; fi
+export ARBOR_REPO="$(cd "$ARBOR_REPO" && pwd)"
 DL="${ARBOR_DL:-/root/scratch/arbor-dl}"
 export MC_SERVER_JAR="${MC_SERVER_JAR:-$DL/jar/server.jar}"
 

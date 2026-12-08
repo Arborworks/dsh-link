@@ -1,7 +1,6 @@
-# The dsh-link gate, run by localci on the owner's machine (the game jars, a JDK 25, the EULA-accepted
-# test server folder and an mc-arbor checkout are there, never on GitHub). On GitHub
-# the job is skipped by its `if` (no hosted runner is started, no minutes are used): localci runs it
-# as actor `localci` and posts the result as the `localci` check on the PR.
+# The dsh-link gate, run by the maintainer's own runner (the game jars, a JDK 25, an EULA-accepted
+# test server folder and an Arbor clone are there, never on GitHub). On GitHub the job is skipped
+# by its `if` (no hosted runner is started); the runner posts the result as the `localci` check.
 name: check
 
 on:

@@ -16,7 +16,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 25}"
 : "${MC_SERVER_JAR:?set MC_SERVER_JAR to the official server jar}"
 : "${ARBOR_SERVER_DIR:?set ARBOR_SERVER_DIR to the test server folder}"
-ARBOR_REPO="$(cd "${ARBOR_REPO:-$HERE/../mc-arbor}" && pwd)"
+if [ -z "${ARBOR_REPO:-}" ]; then ARBOR_REPO="$HERE/../arbor"; [ -d "$ARBOR_REPO" ] || ARBOR_REPO="$HERE/../mc-arbor"; fi
+ARBOR_REPO="$(cd "$ARBOR_REPO" && pwd)"
 PORT="${ARBOR_PORT:-25605}"
 PORT2=$((PORT + 1))
 API_PORT=$((PORT + 2))

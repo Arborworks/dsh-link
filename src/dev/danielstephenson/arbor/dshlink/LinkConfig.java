@@ -8,8 +8,8 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Settings. {@code DSH_API_URL} and {@code DSH_LINK_TOKEN} come from the environment (the pod gets
- * them from the chart), else from {@code config/dsh-link.properties} ({@code api_url}, {@code token}),
+ * Settings. {@code DSH_API_URL} and {@code DSH_LINK_TOKEN} come from the environment (set by the
+ * hosting platform), else from {@code config/dsh-link.properties} ({@code api_url}, {@code token}),
  * else the token from the file {@code config/dsh-link.token}. Without both, dsh-link is off.
  */
 public record LinkConfig(String apiUrl, String token, boolean chatRelay, boolean warps, int warpSetLevel,
