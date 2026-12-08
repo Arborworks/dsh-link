@@ -1,0 +1,10 @@
+build/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+.gradle/
+.kotlin/
+*.log
+eula.txt
+server.properties
+world/
