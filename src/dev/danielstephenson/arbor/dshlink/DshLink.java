@@ -124,7 +124,8 @@ public final class DshLink implements ArborMod {
     }
 
     private static void advancement(LinkService link, Privacy privacy, Object event) {
-        // TODO(lane A): confirm the shape of the advancement event; probed by accessor names player()/title()/id().
+        // Arbor's AdvancementEarned(player, advancementId, title). Recipe unlocks and other hidden advancements
+        // have no title; they are not feed events, so only titled advancements are sent.
         Optional<Object> player = Reflect.call(event, "player");
         if (player.isEmpty()) {
             return;
@@ -134,8 +135,8 @@ public final class DshLink implements ArborMod {
         if (!(uuid instanceof java.util.UUID id) || name == null) {
             return;
         }
-        String detail = Reflect.call(event, "title").or(() -> Reflect.call(event, "id")).map(String::valueOf).orElse("");
-        if (privacy.optedOut(id)) {
+        String detail = Reflect.call(event, "title").map(String::valueOf).orElse("");
+        if (detail.isBlank() || privacy.optedOut(id)) {
             return;
         }
         link.event("advancement", id, String.valueOf(name), detail);
