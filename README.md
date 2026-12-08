@@ -1,3 +1,84 @@
 # dsh-link
 
-Arbor companion mod that links an Arbor server to Dan's Server Hosting (DSH). Work in progress.
+An [Arbor](https://github.com/Arborworks/arbor) mod that links an Arbor server to Dan's Server Hosting
+(DSH): live status for the portal, save and sleep signals, events for the DSH feed, and data shared
+across one tenant's servers (warps, chat, a store other mods can use). It uses Arbor's public API only;
+Arbor and the game know nothing about DSH. The wire format is the dsh-link contract (RFC 0045 draft).
+
+It is **opt-in**: without `DSH_API_URL` and `DSH_LINK_TOKEN` the mod logs one line and does nothing, and
+dsh-api answers `403 link_disabled` until the tenant turns the link on for that server (the mod then
+stays quiet and asks again every 10 minutes). It never affects the game: all HTTP runs on background
+threads, queues are bounded (oldest dropped), failures back off, and one log line is written per outage.
+
+## What it sends
+
+All bodies carry `"v": 1` and go to `DSH_API_URL` with `Authorization: Bearer <token>`.
+
+| Message | When | Content | Never contains |
+|---|---|---|---|
+| `POST /v1/link/hello` | after the server started | Arbor version, game version, loaded mod ids and versions | player data |
+| `POST /v1/link/status` | every `poll_seconds` from hello, and early (at most once per `status_min_interval_seconds`) after a join or leave | players online, players max, tps, mspt, uptime, empty-since, last save | player names or UUIDs |
+| `POST /v1/link/signal` | last player left (`empty`), shutdown began (`stopping`), a world save finished (`saved`, only if Arbor has the hook) | kind, time | player data |
+| `POST /v1/link/events` (batched) | join, leave, death, advancement (only if Arbor has the hook) | kind, time, player UUID and name, death message or advancement title | IP addresses, positions, chat |
+| `PUT/GET/DELETE /v1/link/shared/...` | `/warp`, or another mod using `SharedStore` | what that mod stores (warps: dimension, coordinates, who set it) | |
+| `POST` and `GET /v1/link/chat` | only with `chat_relay=true` | player UUID, name and text of chat messages | commands |
+
+Features are gated by what the API's hello reply allows (`status`, `events`, `shared`): a feature the tenant
+has not enabled is never called, and its data is dropped.
+
+## Configuration
+
+The token is read from the environment, else the config file, else `config/dsh-link.token`.
+
+| Setting | Env | `config/dsh-link.properties` | Default |
+|---|---|---|---|
+| API base URL | `DSH_API_URL` | `api_url` | none (off) |
+| Server token | `DSH_LINK_TOKEN` | `token` | none (off) |
+| Cross-server chat relay | | `chat_relay` | `false` |
+| `/warp` commands | | `warps` | `true` |
+| Operator level for `/warp set` and `/warp del` | | `warp_set_level` | `2` |
+| Fastest early status | | `status_min_interval_seconds` | `10` |
+| Event queue size | | `queue_size` | `1000` |
+
+## Features
+
+- **Status and signals.** tps and mspt come from Arbor's `server.stats()` when the loader has it, else they are
+  measured from the tick hook: mspt is then the mean interval between tick starts (about 50 when healthy), not the
+  work inside a tick. `players_max` is `max-players` from `server.properties`.
+- **`/warp set|go|list|del <name>`** in the shared `warps` namespace: every server of the tenant sees the same
+  list. `go` teleports to the stored coordinates on the server where it runs.
+- **`SharedStore`** (`dev.danielstephenson.arbor.dshlink.SharedStore`): other mods list `dsh-link` in
+  `depends` or `optional-depends` and call `context.services().lookup(SharedStore.class)` for `get`, `put`
+  (optional compare-and-set version), `delete` and `list` over the `homes`, `warps`, `profiles` and
+  `mod:<id>` namespaces. Calls return futures completed on a background thread.
+- **Chat relay** (`chat_relay=true`): chat is posted to the API and a long-poll loop broadcasts other servers'
+  messages as `[server] <name> text`.
+
+The mod writes nothing into the world; removing it leaves a world as it was.
+
+## Build and check
+
+Needs a JDK 25 and a checkout of Arbor (default `../mc-arbor`; `ARBOR_REPO=PATH` or `-ParborRepo=PATH`).
+The mod compiles against that checkout's `api` (composite build); no dependencies, no test framework.
+
+```sh
+JAVA_HOME=/path/to/jdk-25 ./gradlew jar        # build/libs/dsh-link.jar
+JAVA_HOME=/path/to/jdk-25 ./gradlew unitTest   # JSON, backoff, bounded queue, API client, retry behaviour
+JAVA_HOME=/path/to/jdk-25 ./check.sh           # the gate: build + unit tests + real 26.3 servers
+```
+
+`check.sh` runs `tests/fake_api.py` (a stdlib fake of the contract that records every request) and two real
+servers (`ARBOR_PORT`, +1; the fake API on +2). On server `s1` a scripted client joins, sets the warp `base`,
+chats, is killed and leaves; the check asserts the API received hello, status with 1 then 0 players, the
+`empty` signal, join/leave/death events (no IPs), the chat message, the warp, and `stopping`. Server `s2` (same
+tenant) then relays an injected chat message and a client runs `/warp go base`, which works from the data
+set on `s1`. Game files are never in this repo (`MC_SERVER_JAR`, EULA via `ARBOR_EULA_FILE`, see `check.sh`).
+On pull requests the check runs through localci (`.github/workflows/check.yml`; skipped on GitHub by its `if`).
+
+## Install
+
+Put `dsh-link.jar` in the server's `mods/` folder next to the Arbor agent.
+
+## License
+
+MIT, see `LICENSE`.
