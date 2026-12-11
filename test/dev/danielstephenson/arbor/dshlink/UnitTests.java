@@ -24,6 +24,7 @@ public final class UnitTests {
         json();
         backoff();
         queue();
+        configDefaults();
         apiClient();
         serviceRetries();
         System.out.println("unit tests: PASS (" + checks + " checks)");
@@ -140,6 +141,22 @@ public final class UnitTests {
         String url() {
             return "http://127.0.0.1:" + http.getAddress().getPort();
         }
+    }
+
+    /** A config file that has no keys: every get returns the caller's default, as for a missing file. */
+    static void configDefaults() {
+        dev.danielstephenson.arbor.api.ModConfig empty = new dev.danielstephenson.arbor.api.ModConfig() {
+            public String get(String key, String d) { return d; }
+            public int getInt(String key, int d) { return d; }
+            public boolean getBoolean(String key, boolean d) { return d; }
+            public java.nio.file.Path file() { return java.nio.file.Path.of("no-such-dir", "dsh-link.properties"); }
+        };
+        LinkConfig cfg = LinkConfig.load(empty, Map.of());
+        check(cfg.statusMinIntervalSeconds() == 11, "status_min_interval_seconds defaults to 11 (above dsh-api's 10 s bucket)");
+        check(cfg.statusMinIntervalSeconds() == LinkConfig.DEFAULT_STATUS_MIN_INTERVAL_SECONDS, "default constant matches");
+        check(!cfg.enabled(), "no url or token: disabled");
+        check(ApiClient.reason(new IOException()).equals("IOException"), "reason: class name when no message");
+        check(ApiClient.reason(new IOException("boom")).equals("boom"), "reason: message when present");
     }
 
     static void apiClient() throws Exception {
