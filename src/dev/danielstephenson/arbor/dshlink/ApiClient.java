@@ -23,7 +23,9 @@ public final class ApiClient {
 
     private final String base;
     private final String token;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    // HTTP/1.1 only: the JDK's default asks for an h2c upgrade on cleartext http://, which uvicorn (dsh-api)
+    // does not answer, so the request body is never read and every call fails with 400.
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
 
     public ApiClient(String baseUrl, String token) {
         this.base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
@@ -67,5 +69,12 @@ public final class ApiClient {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    /** Why a call failed, for one log line: the exception's message, or its class when it has none (a refused
+     *  connection from HttpClient often carries a null message). */
+    static String reason(IOException e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
     }
 }
