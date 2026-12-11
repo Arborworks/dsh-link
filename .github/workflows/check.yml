@@ -25,4 +25,7 @@ jobs:
           git -C "$RUNNER_TEMP/mc-arbor" checkout -q --detach FETCH_HEAD
           echo "mc-arbor at $(git -C "$RUNNER_TEMP/mc-arbor" log -1 --format='%h %s')"
       - name: check.sh (build against arbor, real 26.3 server with the bot)
-        run: ARBOR_REPO="$RUNNER_TEMP/mc-arbor" JAVA_HOME="${ARBOR_JDK:-/root/scratch/jdk25/jdk-25.0.5.1+2}" ./check.sh
+        # The real-uvicorn client test needs a python with uvicorn; the dsh-api venv on this machine has it.
+        run: >-
+          ARBOR_REPO="$RUNNER_TEMP/mc-arbor" JAVA_HOME="${ARBOR_JDK:-/root/scratch/jdk25/jdk-25.0.5.1+2}"
+          UVICORN_PYTHON="${UVICORN_PYTHON:-/root/dsh-api/.venv/bin/python}" ./check.sh
