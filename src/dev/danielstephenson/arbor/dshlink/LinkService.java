@@ -244,7 +244,7 @@ public final class LinkService {
             }
             hello.failed(now, "hello answered " + r.status() + (r.error().isEmpty() ? "" : " " + r.error()), 0);
         } catch (IOException e) {
-            hello.failed(now, "dsh-api unreachable (" + e.getMessage() + ")", 0);
+            hello.failed(now, "dsh-api unreachable (" + ApiClient.reason(e) + ")", 0);
         }
         return false;
     }
@@ -338,7 +338,7 @@ public final class LinkService {
             ch.failed(now, ch.name + " answered " + r.status() + (r.error().isEmpty() ? "" : " " + r.error()),
                     r.status() == 429 ? r.retryAfterMs() : 0);
         } catch (IOException e) {
-            ch.failed(now, "dsh-api unreachable (" + e.getMessage() + ")", 0);
+            ch.failed(now, "dsh-api unreachable (" + ApiClient.reason(e) + ")", 0);
         }
         return false;
     }
