@@ -49,7 +49,7 @@ The token is read from the environment, else the config file, else `config/dsh-l
 | Cross-server chat relay | | `chat_relay` | `false` |
 | `/warp` commands | | `warps` | `true` |
 | Operator level for `/warp set` and `/warp del` | | `warp_set_level` | `2` |
-| Fastest early status | | `status_min_interval_seconds` | `10` |
+| Fastest early status (dsh-api allows one status per 10 s; keep this above 10) | | `status_min_interval_seconds` | `11` |
 | Event queue size | | `queue_size` | `1000` |
 
 ## Features

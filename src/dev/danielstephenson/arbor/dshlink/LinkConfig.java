@@ -15,6 +15,8 @@ import java.util.Map;
 public record LinkConfig(String apiUrl, String token, boolean chatRelay, boolean warps, int warpSetLevel,
         int statusMinIntervalSeconds, int queueSize) {
 
+    static final int DEFAULT_STATUS_MIN_INTERVAL_SECONDS = 11;
+
     public boolean enabled() {
         return !apiUrl.isEmpty() && !token.isEmpty();
     }
@@ -26,7 +28,11 @@ public record LinkConfig(String apiUrl, String token, boolean chatRelay, boolean
         boolean chat = file.getBoolean("chat_relay", false);
         boolean warps = file.getBoolean("warps", true);
         int warpLevel = file.getInt("warp_set_level", 2);
-        int minStatus = file.getInt("status_min_interval_seconds", 10);
+        // 11 s, not 10: dsh-api's status bucket is 1 call per 10 s with burst 1 (link.py "status": (0.1, 1)),
+        // so a change-triggered status sent exactly 10 s after the last can arrive just before the bucket
+        // refills and draw a 429 plus a backoff. The 1 s margin avoids that. (Not clamped: the real-server
+        // check, scripts/run-dsh-link-test.sh, deliberately sets 1 against a fake API.)
+        int minStatus = file.getInt("status_min_interval_seconds", DEFAULT_STATUS_MIN_INTERVAL_SECONDS);
         int queue = file.getInt("queue_size", 1000);
         String envUrl = env.getOrDefault("DSH_API_URL", "").trim();
         String envToken = env.getOrDefault("DSH_LINK_TOKEN", "").trim();

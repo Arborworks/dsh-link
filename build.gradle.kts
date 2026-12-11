@@ -38,3 +38,11 @@ tasks.register<JavaExec>("unitTest") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("dev.danielstephenson.arbor.dshlink.UnitTests")
 }
+
+// Needs DSH_LINK_UVICORN_URL: run it through scripts/run-uvicorn-client-test.sh (starts a real uvicorn).
+tasks.register<JavaExec>("uvicornTest") {
+    group = "verification"
+    description = "Runs ApiClient against a real uvicorn (protocol-level check)."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dev.danielstephenson.arbor.dshlink.UvicornClientTest")
+}

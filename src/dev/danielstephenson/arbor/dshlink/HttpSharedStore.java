@@ -77,7 +77,7 @@ final class HttpSharedStore implements SharedStore {
         try {
             return link.api().send(method, path, body, TIMEOUT);
         } catch (IOException e) {
-            throw new StoreException("unavailable", "dsh-api unreachable: " + e.getMessage());
+            throw new StoreException("unavailable", "dsh-api unreachable: " + ApiClient.reason(e));
         }
     }
 

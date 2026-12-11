@@ -30,6 +30,9 @@ grep -q 'arbor-mod.properties' <<<"$LISTING" \
 step "unit tests (JSON, backoff, bounded queue, API client, retries)"
 ./gradlew --console=plain -q -ParborRepo="$ARBOR_REPO" unitTest
 
+step "HTTP client against a real uvicorn (needs: pip install uvicorn; or UVICORN_PYTHON=<python with it>)"
+scripts/run-uvicorn-client-test.sh
+
 if [ "${ARBOR_SKIP_SERVER:-}" = 1 ]; then
   step "real servers skipped (ARBOR_SKIP_SERVER=1)"
   exit 0
