@@ -12,6 +12,8 @@ dsh-api answers `403 link_disabled` until the tenant turns the link on for that 
 stays quiet and asks again every 10 minutes). It never affects the game: all HTTP runs on background
 threads, queues are bounded (oldest dropped), failures back off, and one log line is written per outage.
 
+**Needs Arbor 0.3.0 or later** (`Events.onWorldSaved`, `Events.onAdvancement`, `Server.stats()`); the jar says `requires-arbor=0.3.0`. Earlier versions of this mod found those by reflection and ran on Arbor 0.1.0.
+
 ## What it sends
 
 All bodies carry `"v": 1` and go to `DSH_API_URL` with `Authorization: Bearer <token>`.
@@ -20,8 +22,8 @@ All bodies carry `"v": 1` and go to `DSH_API_URL` with `Authorization: Bearer <t
 |---|---|---|---|
 | `POST /v1/link/hello` | after the server started | Arbor version, game version, loaded mod ids and versions | player data |
 | `POST /v1/link/status` | every `poll_seconds` from hello, and early (at most once per `status_min_interval_seconds`) after a join or leave | players online, players max, tps, mspt, uptime, empty-since, last save | player names or UUIDs |
-| `POST /v1/link/signal` | last player left (`empty`), shutdown began (`stopping`), a world save finished (`saved`, only if Arbor has the hook) | kind, time | player data |
-| `POST /v1/link/events` (batched) | join, leave, death, advancement (titled ones only: recipe unlocks are not sent; Arbor 0.3.0+) | kind, time, player UUID and name, death message or advancement title | IP addresses, positions, chat |
+| `POST /v1/link/signal` | last player left (`empty`), shutdown began (`stopping`), a world save finished (`saved`) | kind, time | player data |
+| `POST /v1/link/events` (batched) | join, leave, death, advancement (titled ones only: recipe unlocks are not sent) | kind, time, player UUID and name, death message or advancement title | IP addresses, positions, chat |
 | `PUT/GET/DELETE /v1/link/shared/...` | `/warp`, or another mod using `SharedStore` | what that mod stores (warps: dimension, coordinates, who set it) | |
 | `PUT/GET /v1/link/players/{uuid}/privacy` | `/dsh privacy off\|on` (PUT), and at a player's join (GET, or PUT again if they opted out locally) | the player's UUID and the opt-out flag | |
 | `POST` and `GET /v1/link/chat` | only with `chat_relay=true` | player UUID, name and text of chat messages | commands |

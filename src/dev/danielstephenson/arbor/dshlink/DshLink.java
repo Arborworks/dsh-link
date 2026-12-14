@@ -1,10 +1,12 @@
 package dev.danielstephenson.arbor.dshlink;
 
+import dev.danielstephenson.arbor.api.AdvancementEarned;
 import dev.danielstephenson.arbor.api.ArborMod;
 import dev.danielstephenson.arbor.api.Events;
 import dev.danielstephenson.arbor.api.ModContext;
 import dev.danielstephenson.arbor.api.ModInfo;
 import dev.danielstephenson.arbor.api.ModLogger;
+import dev.danielstephenson.arbor.api.ServerStats;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.UUID;
 
 /**
  * dsh-link: links an Arbor server to Dan's Server Hosting. Uses only Arbor's public API (optional newer
@@ -85,19 +87,15 @@ public final class DshLink implements ArborMod {
         });
         ev.onServerStopping(s -> link.stopping());
 
-        // Arbor additions that may not exist in this loader yet (lane "hooks"): found by name, else skipped.
-        boolean saved = Reflect.listen(ev, "onWorldSaved", o -> {
+        // Arbor 0.3.0 added the saved and advancement hooks and Server.stats().
+        ev.onWorldSaved(w -> {
             state.saved();
             link.signal("saved");
         });
-        boolean adv = Reflect.listen(ev, "onAdvancement", o -> advancement(link, privacy, o));
-        boolean hasStats = Reflect.hasStats();
+        ev.onAdvancement(a -> advancement(link, privacy, a));
         ev.onServerStarted(s -> {
-            Optional<Object> st = Reflect.stats(s);
-            st.flatMap(o -> Reflect.number(o, "playersMax", "maxPlayers")).ifPresent(v -> max[0] = v.intValue());
-            if (hasStats) {
-                ctx.scheduler().runEvery(100, () -> Reflect.stats(s).ifPresent(o -> applyStats(state, o)));
-            }
+            max[0] = s.stats().playersMax();
+            ctx.scheduler().runEvery(100, () -> applyStats(state, s.stats()));
         });
 
         if (cfg.warps()) {
@@ -108,38 +106,24 @@ public final class DshLink implements ArborMod {
             ev.onServerStarted(s -> relay.start());
             ev.onServerStopping(s -> relay.stop());
         }
-        log.info("loaded: reporting to " + cfg.apiUrl() + " (events: join, leave, death" + (adv ? ", advancement" : "")
-                + "; saved signal " + (saved ? "on" : "unavailable in this Arbor") + "; server stats "
-                + (hasStats ? "from Arbor" : "measured from ticks") + "; chat relay "
-                + (cfg.chatRelay() ? "on" : "off") + "; warps " + (cfg.warps() ? "on" : "off") + ")");
+        log.info("loaded: reporting to " + cfg.apiUrl() + " (events: join, leave, death, advancement; saved signal on"
+                + "; server stats from Arbor; chat relay " + (cfg.chatRelay() ? "on" : "off") + "; warps "
+                + (cfg.warps() ? "on" : "off") + ")");
     }
 
-    private static void applyStats(GameState state, Object stats) {
-        // TODO(lane A): confirm accessor names once Server.stats() is on Arbor main; these are probed by name.
-        Optional<Double> tps = Reflect.number(stats, "tps", "ticksPerSecond");
-        Optional<Double> mspt = Reflect.number(stats, "mspt", "msPerTick", "averageTickMs");
-        if (tps.isPresent() || mspt.isPresent()) {
-            state.override(tps.orElse(null), mspt.orElse(null));
-        }
+    private static void applyStats(GameState state, ServerStats stats) {
+        state.override(stats.tps(), stats.mspt());
     }
 
-    private static void advancement(LinkService link, Privacy privacy, Object event) {
-        // Arbor's AdvancementEarned(player, advancementId, title). Recipe unlocks and other hidden advancements
-        // have no title; they are not feed events, so only titled advancements are sent.
-        Optional<Object> player = Reflect.call(event, "player");
-        if (player.isEmpty()) {
-            return;
-        }
-        Object uuid = Reflect.call(player.get(), "uuid").orElse(null);
-        Object name = Reflect.call(player.get(), "name").orElse(null);
-        if (!(uuid instanceof java.util.UUID id) || name == null) {
-            return;
-        }
-        String detail = Reflect.call(event, "title").map(String::valueOf).orElse("");
+    private static void advancement(LinkService link, Privacy privacy, AdvancementEarned event) {
+        // Recipe unlocks and other hidden advancements have no title; they are not feed events, so only titled
+        // advancements are sent.
+        String detail = event.title() == null ? "" : event.title();
+        UUID id = event.player().uuid();
         if (detail.isBlank() || privacy.optedOut(id)) {
             return;
         }
-        link.event("advancement", id, String.valueOf(name), detail);
+        link.event("advancement", id, event.player().name(), detail);
     }
 
     private static Map<String, Object> hello(ModContext ctx) {
