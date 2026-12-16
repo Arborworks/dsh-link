@@ -107,8 +107,16 @@ final class Warps {
         value.put("by_name", p.name());
         value.put("at", Instant.now().toString());
         UUID id = p.uuid();
-        store.put(NAMESPACE, name, value, null).whenComplete((v, err) -> {
-            if (err != null) {
+        if (!Untrusted.validCoordinates(at.x(), at.y(), at.z()) || !Untrusted.validDimension(at.dimension())) {
+            sender.reply("This place cannot be saved as a warp.");
+            return;
+        }
+        // if_version 0 means "only if no warp has this name": two managers setting the same name cannot silently
+        // overwrite each other, and an existing warp is only replaced after /warp del.
+        store.put(NAMESPACE, name, value, 0L).whenComplete((v, err) -> {
+            if (cause(err) instanceof SharedStore.VersionConflict) {
+                replyLater(id, "A warp called " + name + " already exists. Use /warp del " + name + " first.");
+            } else if (err != null) {
                 replyLater(id, "Could not save the warp: " + reason(err));
                 log.info("warp " + name + " not saved: " + reason(err));
             } else {
@@ -139,13 +147,14 @@ final class Warps {
                 p.get().sendMessage("There is no warp called " + name + ".");
             } else {
                 Map<String, Object> m = v.get().value();
-                Location to = new Location(Json.str(m, "dimension", Location.OVERWORLD), Json.dbl(m, "x", 0),
-                        Json.dbl(m, "y", 64), Json.dbl(m, "z", 0), (float) Json.dbl(m, "yaw", 0),
-                        (float) Json.dbl(m, "pitch", 0));
-                if (p.get().teleport(to)) {
+                Location to = destination(m).orElse(null);
+                if (to == null) {
+                    p.get().sendMessage("The warp " + name + " has no safe destination data; nothing was done.");
+                    log.warn("warp " + name + " ignored: its stored data is not a valid location");
+                } else if (p.get().teleport(to)) {
                     p.get().sendActionBar("Warped to " + name);
                     log.info(p.get().name() + " warped to " + name + " (set on server "
-                            + Json.str(m, "server", "?") + ") at " + to);
+                            + Untrusted.clean(Json.str(m, "server", "?"), 32) + ") at " + to);
                 } else {
                     p.get().sendMessage("The game refused the warp (is " + to.dimension() + " missing here?).");
                 }
@@ -159,7 +168,7 @@ final class Warps {
         store.list(NAMESPACE, "", 100).whenComplete((keys, err) -> main.post(() -> {
             String text = err != null ? "Could not list warps: " + reason(err)
                     : keys.isEmpty() ? "No warps yet."
-                    : "Warps: " + keys.stream().map(SharedStore.KeyInfo::key).collect(Collectors.joining(", "));
+                    : "Warps: " + keys.stream().map(SharedStore.KeyInfo::key).filter(k -> k.matches(NAME_RULE)).collect(Collectors.joining(", "));
             if (id == null) {
                 log.info(text);
             } else {
@@ -190,8 +199,38 @@ final class Warps {
         }
     }
 
+    /**
+     * The place a stored warp names, or empty if it is not a usable one: the dimension id must be well formed,
+     * every number finite and inside what the world can hold. (Whether the dimension exists on this server is
+     * the game's answer: teleport returns false.) The player is never sent anywhere on bad data.
+     */
+    static Optional<Location> destination(Map<String, Object> m) {
+        if (!(m.get("x") instanceof Number) || !(m.get("y") instanceof Number) || !(m.get("z") instanceof Number)) {
+            return Optional.empty();
+        }
+        String dim = Json.str(m, "dimension", Location.OVERWORLD);
+        double x = Json.dbl(m, "x", 0);
+        double y = Json.dbl(m, "y", 0);
+        double z = Json.dbl(m, "z", 0);
+        double yaw = Json.dbl(m, "yaw", 0);
+        double pitch = Json.dbl(m, "pitch", 0);
+        if (!Untrusted.validDimension(dim) || !Untrusted.validCoordinates(x, y, z)
+                || !Double.isFinite(yaw) || !Double.isFinite(pitch)) {
+            return Optional.empty();
+        }
+        return Optional.of(new Location(dim, x, y, z, (float) (((yaw % 360) + 360) % 360),
+                (float) Math.max(-90, Math.min(90, pitch))));
+    }
+
+    private static Throwable cause(Throwable t) {
+        return t instanceof java.util.concurrent.CompletionException && t.getCause() != null ? t.getCause() : t;
+    }
+
     private static String reason(Throwable t) {
-        Throwable c = t instanceof java.util.concurrent.CompletionException && t.getCause() != null ? t.getCause() : t;
-        return c.getMessage() == null ? c.toString() : c.getMessage();
+        if (t == null) {
+            return "";
+        }
+        Throwable c = cause(t);
+        return Untrusted.clean(c.getMessage() == null ? c.toString() : c.getMessage(), 200);
     }
 }

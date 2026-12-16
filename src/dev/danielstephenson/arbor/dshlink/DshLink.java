@@ -41,6 +41,14 @@ public final class DshLink implements ArborMod {
                     + " or config/dsh-link.token); nothing is sent anywhere");
             return;
         }
+        String badUrl = ApiClient.badUrl(cfg.apiUrl());
+        if (badUrl != null) {
+            log.warn("disabled: " + badUrl + "; nothing is sent anywhere");
+            return;
+        }
+        if (ApiClient.cleartextRemote(cfg.apiUrl())) {
+            log.warn("the api url is http:// to another host: the link token would travel unencrypted. Use https://.");
+        }
         GameState state = new GameState();
         MainThread main = new MainThread(log);
         int[] max = {readMaxPlayers()};
@@ -61,27 +69,28 @@ public final class DshLink implements ArborMod {
         ev.onPlayerJoin(p -> {
             state.joined(p.uuid());
             privacy.onJoin(p.uuid(), () -> {
-                if (!privacy.optedOut(p.uuid())) {
+                if (privacy.allowed(p.uuid())) {
                     link.event("join", p.uuid(), p.name(), "");
                 }
             });
         });
         ev.onPlayerLeave(p -> {
             boolean wasLast = state.left(p.uuid());
-            if (!privacy.optedOut(p.uuid())) {
+            if (privacy.allowed(p.uuid())) {
                 link.event("leave", p.uuid(), p.name(), "");
             }
+            privacy.left(p.uuid());
             if (wasLast) {
                 link.signal("empty");
             }
         });
         ev.onPlayerDeath(d -> {
-            if (!privacy.optedOut(d.player().uuid())) {
+            if (privacy.allowed(d.player().uuid())) {
                 link.event("death", d.player().uuid(), d.player().name(), d.message());
             }
         });
         ev.onChat(c -> {
-            if (!privacy.optedOut(c.player().uuid())) {
+            if (privacy.allowed(c.player().uuid())) {
                 link.chat(c.player().uuid(), c.player().name(), c.text());
             }
         });
@@ -89,8 +98,13 @@ public final class DshLink implements ArborMod {
 
         // Arbor 0.3.0 added the saved and advancement hooks and Server.stats().
         ev.onWorldSaved(w -> {
+            // The event fires after the save finished, so this never claims an unfinished save. The save made
+            // while stopping comes after the stopping flush: send it now, or it would never leave the queue.
             state.saved();
             link.signal("saved");
+            if (w.shutdown()) {
+                link.flush();
+            }
         });
         ev.onAdvancement(a -> advancement(link, privacy, a));
         ev.onServerStarted(s -> {
@@ -102,11 +116,11 @@ public final class DshLink implements ArborMod {
             new Warps(ctx, store, main, link, cfg.warpSetLevel()).register();
         }
         if (cfg.chatRelay()) {
-            ChatRelay relay = new ChatRelay(link, main, ctx);
+            ChatRelay relay = new ChatRelay(link, main, ctx, privacy::optedOut);
             ev.onServerStarted(s -> relay.start());
             ev.onServerStopping(s -> relay.stop());
         }
-        log.info("loaded: reporting to " + cfg.apiUrl() + " (events: join, leave, death, advancement; saved signal on"
+        log.info("loaded: reporting to " + ApiClient.describe(cfg.apiUrl()) + " (events: join, leave, death, advancement; saved signal on"
                 + "; server stats from Arbor; chat relay " + (cfg.chatRelay() ? "on" : "off") + "; warps "
                 + (cfg.warps() ? "on" : "off") + ")");
     }
@@ -120,7 +134,7 @@ public final class DshLink implements ArborMod {
         // advancements are sent.
         String detail = event.title() == null ? "" : event.title();
         UUID id = event.player().uuid();
-        if (detail.isBlank() || privacy.optedOut(id)) {
+        if (detail.isBlank() || !privacy.allowed(id)) {
             return;
         }
         link.event("advancement", id, event.player().name(), detail);

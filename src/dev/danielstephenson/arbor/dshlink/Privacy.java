@@ -29,6 +29,7 @@ final class Privacy {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final String PREFIX = "privacy.";
     private final Set<UUID> out = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> syncing = ConcurrentHashMap.newKeySet();
     private final DataStore store;
     private final MainThread main;
     private final LinkService link;
@@ -57,11 +58,25 @@ final class Privacy {
         return out.contains(id);
     }
 
+    /**
+     * May anything about this player be sent? Not if opted out, and not while the join check with dsh-api
+     * is still running (the player may have opted out on another of the tenant's servers).
+     */
+    boolean allowed(UUID id) {
+        return !out.contains(id) && !syncing.contains(id);
+    }
+
+    /** Server thread only: the player left, so the join check no longer matters. */
+    void left(UUID id) {
+        syncing.remove(id);
+    }
+
     /** Server thread only (persists). */
     private void remember(UUID id, boolean optOut) {
         if (optOut) {
             out.add(id);
             store.set(PREFIX + id, "out");
+            link.purge(id);
         } else {
             out.remove(id);
             store.remove(PREFIX + id);
@@ -127,11 +142,17 @@ final class Privacy {
      * At join: before anything about the player is sent, agree with dsh-api. {@code after} runs on the server
      * thread with the final state (immediately with the local state if dsh-api cannot be asked).
      */
-    void onJoin(UUID id, Runnable after) {
+    void onJoin(UUID id, Runnable afterSync) {
         if (!link.connected()) {
-            after.run();
+            afterSync.run();
             return;
         }
+        syncing.add(id);
+        Runnable after = () -> {
+            if (syncing.remove(id)) { // false: the player already left; nothing about them is sent
+                afterSync.run();
+            }
+        };
         boolean localOut = optedOut(id);
         try {
             pool.execute(() -> {

@@ -132,8 +132,24 @@ public final class LinkService {
         player.put("uuid", uuid.toString());
         player.put("name", name);
         e.put("player", player);
-        e.put("detail", detail == null ? "" : detail);
+        e.put("detail", Untrusted.cut(detail, 256));
         events.offer(e);
+    }
+
+    /** A player opted out: nothing queued about them may still be sent. (An item already in flight cannot be recalled.) */
+    public void purge(java.util.UUID uuid) {
+        String id = uuid.toString();
+        events.removeIf(e -> id.equals(Json.str(Json.asMap(e.get("player")), "uuid", "")));
+        chatOut.removeIf(m -> id.equals(Json.str(Json.asMap(m.get("player")), "uuid", "")));
+    }
+
+    /** Sends what is queued now, waiting up to 1.5 s (server thread: only while the server is stopping). */
+    public void flush() {
+        try {
+            loop.submit(() -> pass(System.currentTimeMillis(), true)).get(1500, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            log.warn("could not flush before stopping: " + api.scrub(String.valueOf(e)));
+        }
     }
 
     public void signal(String kind) {
@@ -152,7 +168,7 @@ public final class LinkService {
         player.put("name", name);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("player", player);
-        m.put("text", text.length() > 256 ? text.substring(0, 256) : text);
+        m.put("text", Untrusted.cut(text, 256));
         chatOut.offer(m);
     }
 
@@ -162,11 +178,7 @@ public final class LinkService {
      */
     public void stopping() {
         signal("stopping");
-        try {
-            loop.submit(() -> pass(System.currentTimeMillis(), true)).get(1500, TimeUnit.MILLISECONDS);
-        } catch (Exception e) {
-            log.warn("could not flush before stopping: " + e);
-        }
+        flush();
     }
 
     public void close() {
@@ -182,7 +194,7 @@ public final class LinkService {
         try {
             pass(System.currentTimeMillis(), false);
         } catch (Throwable t) {
-            log.warn("link loop error: " + t);
+            log.warn("link loop error: " + api.scrub(String.valueOf(t)));
         }
     }
 
@@ -244,7 +256,7 @@ public final class LinkService {
             }
             hello.failed(now, "hello answered " + r.status() + (r.error().isEmpty() ? "" : " " + r.error()), 0);
         } catch (IOException e) {
-            hello.failed(now, "dsh-api unreachable (" + ApiClient.reason(e) + ")", 0);
+            hello.failed(now, "dsh-api unreachable (" + api.reason(e) + ")", 0);
         }
         return false;
     }
@@ -338,7 +350,7 @@ public final class LinkService {
             ch.failed(now, ch.name + " answered " + r.status() + (r.error().isEmpty() ? "" : " " + r.error()),
                     r.status() == 429 ? r.retryAfterMs() : 0);
         } catch (IOException e) {
-            ch.failed(now, "dsh-api unreachable (" + ApiClient.reason(e) + ")", 0);
+            ch.failed(now, "dsh-api unreachable (" + api.reason(e) + ")", 0);
         }
         return false;
     }
