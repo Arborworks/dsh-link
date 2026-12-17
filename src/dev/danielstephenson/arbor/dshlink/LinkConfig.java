@@ -21,6 +21,18 @@ public record LinkConfig(String apiUrl, String token, boolean chatRelay, boolean
         return !apiUrl.isEmpty() && !token.isEmpty();
     }
 
+    /** A token is one run of visible ASCII; anything else (a pasted newline, a space) would break the header. */
+    static boolean tokenShapeOk(String token) {
+        return token.chars().allMatch(c -> c > 0x20 && c < 0x7f);
+    }
+
+    /** The record's text form never contains the token (it would otherwise reach any log line that prints it). */
+    @Override
+    public String toString() {
+        return "LinkConfig[apiUrl=" + ApiClient.describe(apiUrl) + ", token=" + (token.isEmpty() ? "(none)" : "(set)")
+                + ", chatRelay=" + chatRelay + ", warps=" + warps + "]";
+    }
+
     public static LinkConfig load(ModConfig file, Map<String, String> env) {
         // Ask for every key (so the loader writes a complete default file), then let the environment win.
         String url = file.get("api_url", "");
@@ -44,6 +56,9 @@ public record LinkConfig(String apiUrl, String token, boolean chatRelay, boolean
         }
         if (token.isEmpty()) {
             token = readTokenFile(file.file().resolveSibling("dsh-link.token"));
+        }
+        if (!tokenShapeOk(token.trim())) {
+            token = ""; // unusable as a header value; the mod stays off rather than printing it
         }
         return new LinkConfig(url.trim(), token.trim(), chat, warps, warpLevel,
                 Math.max(1, minStatus), Math.max(10, queue));

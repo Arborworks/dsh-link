@@ -70,6 +70,14 @@ The token is read from the environment, else the config file, else `config/dsh-l
 
 The mod writes nothing into the world; removing it leaves a world as it was.
 
+## Safety notes
+
+- The link token is sent only in the `Authorization` header. It is removed from any error text before that text is logged or shown, the configuration prints without it, and redirects are never followed, so it cannot be sent to another host. Use an `https://` API URL; an `http://` URL to another machine logs a warning (the token would travel unencrypted). A URL with a user name or password, or a scheme other than http(s), turns the mod off.
+- Text that comes from outside (other servers' chat, error text, shared warp data) is cleaned before it is shown: control characters, the formatting prefix and invisible direction marks are dropped, and the length is capped. Replies larger than 1 MiB are ignored.
+- Nothing about a player is sent until their privacy choice is agreed with the service at join, and queued events or chat of a player who opts out are discarded.
+- `/warp set` never overwrites a warp: delete it first. `/warp go` refuses stored data that is not a valid place (bad dimension id, non-finite or out-of-range numbers).
+- The `saved` signal is sent only after the game reports a finished save, and the save made while stopping is flushed at once.
+
 ## Build and check
 
 Needs a JDK 25 (the game server needs Java 25) and a clone of [Arborworks/arbor](https://github.com/Arborworks/arbor) next to this repo (`../arbor`; `ARBOR_REPO=PATH` or `-ParborRepo=PATH` for another place).

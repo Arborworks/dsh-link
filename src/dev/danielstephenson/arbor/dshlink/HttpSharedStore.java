@@ -77,13 +77,13 @@ final class HttpSharedStore implements SharedStore {
         try {
             return link.api().send(method, path, body, TIMEOUT);
         } catch (IOException e) {
-            throw new StoreException("unavailable", "dsh-api unreachable: " + ApiClient.reason(e));
+            throw new StoreException("unavailable", "dsh-api unreachable: " + link.api().reason(e));
         }
     }
 
     private static StoreException failure(ApiClient.Response r) {
         String code = r.error().isEmpty() ? "http_" + r.status() : r.error();
-        String message = Json.str(r.json(), "message", "dsh-api answered " + r.status());
+        String message = Untrusted.clean(Json.str(r.json(), "message", "dsh-api answered " + r.status()), 200);
         return r.status() == 409 ? new VersionConflict(message) : new StoreException(code, message);
     }
 

@@ -40,6 +40,13 @@ public final class BoundedQueue<T> {
         trim();
     }
 
+    /** Removes every entry the test accepts; returns how many went. */
+    public synchronized int removeIf(java.util.function.Predicate<T> test) {
+        int before = items.size();
+        items.removeIf(test);
+        return before - items.size();
+    }
+
     private void trim() {
         while (items.size() > capacity) {
             items.pollFirst();

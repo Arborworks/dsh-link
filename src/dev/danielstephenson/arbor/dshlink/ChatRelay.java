@@ -20,7 +20,12 @@ final class ChatRelay {
     private final ModLogger log;
     private Thread thread;
 
-    ChatRelay(LinkService link, MainThread main, ModContext ctx) {
+    /** Most messages taken from one poll; the rest of a flood is dropped (it is only chat). */
+    static final int MAX_PER_POLL = 20;
+    private final java.util.function.Predicate<java.util.UUID> optedOut;
+
+    ChatRelay(LinkService link, MainThread main, ModContext ctx, java.util.function.Predicate<java.util.UUID> optedOut) {
+        this.optedOut = optedOut;
         this.link = link;
         this.main = main;
         this.ctx = ctx;
@@ -62,14 +67,19 @@ final class ChatRelay {
                 backoff.reset();
                 String own = link.serverId();
                 if (cursor != null) {
+                    int taken = 0;
                     for (Object o : Json.asList(r.json().get("messages"))) {
+                        if (taken++ >= MAX_PER_POLL) {
+                            break;
+                        }
                         deliver(Json.asMap(o), own);
                     }
                 } else if (!announced) {
                     log.info("chat relay started");
                     announced = true;
                 }
-                cursor = Json.str(r.json(), "cursor", cursor == null ? "" : cursor);
+                String next = Json.str(r.json(), "cursor", cursor == null ? "" : cursor);
+                cursor = next.length() > 256 ? (cursor == null ? "" : cursor) : next;
             } catch (InterruptedException e) {
                 return;
             } catch (IOException | RuntimeException e) {
@@ -77,7 +87,7 @@ final class ChatRelay {
                     return; // stopping
                 }
                 if (!outage) {
-                    log.warn("chat relay: " + e.getMessage() + "; retrying with backoff (one line per outage)");
+                    log.warn("chat relay: " + link.api().scrub(String.valueOf(e.getMessage())) + "; retrying with backoff (one line per outage)");
                     outage = true;
                 }
                 try {
@@ -90,13 +100,31 @@ final class ChatRelay {
     }
 
     private void deliver(Map<String, Object> m, String own) {
-        String server = Json.str(m, "server", "?");
-        String text = Json.str(m, "text", "");
-        String name = Json.str(Json.asMap(m.get("player")), "name", "?");
-        if (text.isEmpty() || server.equals(own)) {
-            return;
+        line(m, own, optedOut).ifPresent(line -> main.post(() -> ctx.server().broadcast(line)));
+    }
+
+    /**
+     * The chat line to show for a message from another server, or empty to skip it. Everything in it came from
+     * outside, so it is cleaned (control characters, formatting prefix, invisible marks, length). A player who
+     * opted out here is skipped even if the sending side let the message through.
+     */
+    static java.util.Optional<String> line(Map<String, Object> m, String own,
+            java.util.function.Predicate<java.util.UUID> optedOut) {
+        String server = Untrusted.clean(Json.str(m, "server", "?"), 32);
+        Map<String, Object> player = Json.asMap(m.get("player"));
+        String text = Untrusted.clean(Json.str(m, "text", ""), 256);
+        String name = Untrusted.clean(Json.str(player, "name", "?"), 32);
+        if (text.isEmpty() || server.equals(own) || Json.str(m, "server", "?").equals(own)) {
+            return java.util.Optional.empty();
         }
-        String line = "[" + server + "] <" + name + "> " + (text.length() > 256 ? text.substring(0, 256) : text);
-        main.post(() -> ctx.server().broadcast(line));
+        try {
+            if (optedOut.test(java.util.UUID.fromString(Json.str(player, "uuid", "")))) {
+                return java.util.Optional.empty();
+            }
+        } catch (IllegalArgumentException e) {
+            // no usable uuid: the other side's own opt-out check stands
+        }
+        return java.util.Optional.of("[" + (server.isEmpty() ? "?" : server) + "] <" + (name.isEmpty() ? "?" : name)
+                + "> " + text);
     }
 }

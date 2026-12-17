@@ -27,6 +27,10 @@ public final class UnitTests {
         configDefaults();
         apiClient();
         serviceRetries();
+        untrusted();
+        hardening();
+        purgeOnOptOut();
+        joinCheckAlwaysFinishes();
         System.out.println("unit tests: PASS (" + checks + " checks)");
     }
 
@@ -155,8 +159,9 @@ public final class UnitTests {
         check(cfg.statusMinIntervalSeconds() == 11, "status_min_interval_seconds defaults to 11 (above dsh-api's 10 s bucket)");
         check(cfg.statusMinIntervalSeconds() == LinkConfig.DEFAULT_STATUS_MIN_INTERVAL_SECONDS, "default constant matches");
         check(!cfg.enabled(), "no url or token: disabled");
-        check(ApiClient.reason(new IOException()).equals("IOException"), "reason: class name when no message");
-        check(ApiClient.reason(new IOException("boom")).equals("boom"), "reason: message when present");
+        ApiClient c = new ApiClient("http://127.0.0.1:1", "sekrit-token");
+        check(c.reason(new IOException()).equals("IOException"), "reason: class name when no message");
+        check(c.reason(new IOException("boom")).equals("boom"), "reason: message when present");
     }
 
     static void apiClient() throws Exception {
@@ -221,5 +226,149 @@ public final class UnitTests {
             svc.close();
             stub.http.stop(0);
         }
+    }
+
+    static void untrusted() {
+        check(Untrusted.clean("a§cred\u0007\nb‮txt​", 100).equals("acred btxt"), "formatting, control and bidi characters dropped: "
+                + Untrusted.clean("a§cred\u0007\nb‮txt​", 100));
+        check(Untrusted.clean("x".repeat(500), 256).length() == 256, "length capped");
+        String emoji = "😀".repeat(300);
+        check(Untrusted.clean(emoji, 256).codePointCount(0, Untrusted.clean(emoji, 256).length()) == 256, "cap counts code points");
+        check(Untrusted.cut(emoji, 5).length() == 10, "cut never splits a surrogate pair");
+        ApiClient c = new ApiClient("https://example.test", "sekrit-token");
+        check(!c.scrub("failed with sekrit-token in text").contains("sekrit-token"), "token scrubbed from error text");
+        check(!new LinkConfig("https://u:p@h.test/x?k=1", "sekrit-token", false, true, 2, 11, 100).toString().contains("sekrit-token"),
+                "config toString has no token");
+        check(ApiClient.describe("https://u:p@h.test:8443/x?k=1").equals("https://h.test:8443"), "logged url has no user info or query");
+        check(ApiClient.badUrl("https://u:p@h.test") != null && ApiClient.badUrl("file:///etc/passwd") != null
+                && ApiClient.badUrl("ftp://h") != null && ApiClient.badUrl("https://h.test") == null, "url checks");
+        check(ApiClient.cleartextRemote("http://dsh.example") && !ApiClient.cleartextRemote("http://127.0.0.1:1")
+                && !ApiClient.cleartextRemote("https://dsh.example"), "cleartext to another host detected");
+        check(LinkConfig.tokenShapeOk("abc.DEF-123") && !LinkConfig.tokenShapeOk("ab\ncd") && !LinkConfig.tokenShapeOk("ab cd"), "token shape");
+        Map<String, Object> msg = new LinkedHashMap<>();
+        msg.put("server", "Sur§vival\u0007");
+        msg.put("text", "hi §4§lBIG ‮/op me\nline2");
+        msg.put("player", Map.of("name", "Al\nex", "uuid", "00000000-0000-0000-0000-000000000001"));
+        String line = ChatRelay.line(msg, "me", u -> false).orElseThrow();
+        check(line.equals("[Survival] <Al ex> hi 4lBIG /op me line2"), "chat line cleaned: " + line);
+        check(ChatRelay.line(msg, "me", u -> true).isEmpty(), "opted-out sender skipped on receive");
+        msg.put("server", "me");
+        check(ChatRelay.line(msg, "me", u -> false).isEmpty(), "own messages skipped");
+        Map<String, Object> w = new LinkedHashMap<>(Map.of("dimension", "minecraft:the_nether", "x", 10.5, "y", 70.0, "z", -3.0, "yaw", 450.0, "pitch", 200.0));
+        var to = Warps.destination(w).orElseThrow();
+        check(to.yaw() == 90f && to.pitch() == 90f, "angles normalised");
+        w.put("dimension", "bad dimension\n");
+        check(Warps.destination(w).isEmpty(), "malformed dimension refused");
+        w.put("dimension", "minecraft:overworld");
+        w.put("x", 1e12);
+        check(Warps.destination(w).isEmpty(), "huge x refused");
+        w.put("x", 1.0);
+        w.put("y", Double.NaN);
+        check(Warps.destination(w).isEmpty(), "NaN refused");
+        check(Warps.destination(Map.of("dimension", "minecraft:overworld")).isEmpty(), "missing coordinates refused (no silent 0,64,0)");
+    }
+
+    /** A hostile or broken server: redirect, huge body, HTML garbage, a slow reply. */
+    static void hardening() throws Exception {
+        List<String> otherSeen = new CopyOnWriteArrayList<>();
+        HttpServer other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        other.createContext("/", x -> {
+            otherSeen.add(String.valueOf(x.getRequestHeaders().getFirst("Authorization")));
+            x.sendResponseHeaders(204, -1);
+            x.close();
+        });
+        other.start();
+        HttpServer evil = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        evil.createContext("/", x -> {
+            String path = x.getRequestURI().getPath();
+            x.getRequestBody().readAllBytes();
+            if (path.equals("/redirect")) {
+                x.getResponseHeaders().add("Location", "http://127.0.0.1:" + other.getAddress().getPort() + "/steal");
+                x.sendResponseHeaders(302, -1);
+            } else if (path.equals("/huge")) {
+                byte[] big = new byte[ApiClient.MAX_BODY + 10];
+                java.util.Arrays.fill(big, (byte) ' ');
+                x.sendResponseHeaders(200, big.length);
+                x.getResponseBody().write(big);
+            } else if (path.equals("/html")) {
+                byte[] b = "<html>bad gateway</html>".getBytes(StandardCharsets.UTF_8);
+                x.sendResponseHeaders(502, b.length);
+                x.getResponseBody().write(b);
+            } else if (path.equals("/err")) {
+                byte[] b = "{\"error\":\"x\\u0007\\u00a7c\\n\"}".getBytes(StandardCharsets.UTF_8);
+                x.sendResponseHeaders(400, b.length);
+                x.getResponseBody().write(b);
+            } else {
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    // fine
+                }
+                x.sendResponseHeaders(204, -1);
+            }
+            x.close();
+        });
+        evil.start();
+        try {
+            ApiClient api = new ApiClient("http://127.0.0.1:" + evil.getAddress().getPort(), "tok");
+            ApiClient.Response r = api.send("GET", "/redirect", null, Duration.ofSeconds(5));
+            check(r.status() == 302 && otherSeen.isEmpty(), "a redirect is not followed (the token goes nowhere else): " + otherSeen);
+            r = api.send("GET", "/huge", null, Duration.ofSeconds(5));
+            check(r.status() == 200 && r.json().isEmpty(), "an oversized body is dropped");
+            r = api.send("GET", "/html", null, Duration.ofSeconds(5));
+            check(r.status() == 502 && r.json().isEmpty(), "an HTML error page is treated as no body");
+            r = api.send("GET", "/err", null, Duration.ofSeconds(5));
+            check(r.error().equals("xc"), "error code cleaned: [" + r.error() + "]");
+            boolean timedOut = false;
+            long t0 = System.currentTimeMillis();
+            try {
+                api.send("GET", "/slow", null, Duration.ofMillis(500));
+            } catch (IOException e) {
+                timedOut = true;
+            }
+            check(timedOut && System.currentTimeMillis() - t0 < 2500, "a slow reply times out");
+        } finally {
+            evil.stop(0);
+            other.stop(0);
+        }
+    }
+
+    /** Events queued for a player who then opts out are never sent. */
+    static void purgeOnOptOut() throws Exception {
+        Stub stub = new Stub();
+        ModLogger log = new ModLogger() {
+            public void info(String m) {}
+            public void warn(String m) {}
+        };
+        LinkService svc = new LinkService(new LinkConfig(stub.url(), "tok", true, false, 2, 1, 100), new ApiClient(stub.url(), "tok"),
+                new GameState(), log, () -> new LinkedHashMap<>(), () -> 20);
+        try {
+            UUID a = UUID.randomUUID();
+            UUID b = UUID.randomUUID();
+            svc.event("join", a, "Alpha", "");
+            svc.event("join", b, "Bravo", "");
+            svc.chat(a, "Alpha", "secret words");
+            svc.purge(a);
+            svc.start();
+            long end = System.currentTimeMillis() + 10_000;
+            while (System.currentTimeMillis() < end && stub.seen.stream().noneMatch(s -> s.contains("/v1/link/events"))) {
+                Thread.sleep(100);
+            }
+            String all = String.join("\n", stub.seen);
+            check(all.contains("Bravo") && !all.contains("Alpha") && !all.contains("secret words"), "purged player's event and chat never sent: " + all);
+        } finally {
+            svc.close();
+            stub.http.stop(0);
+        }
+    }
+
+    /** A join check that throws must still release the player (else nothing about them is ever sent). */
+    static void joinCheckAlwaysFinishes() {
+        int[] posted = {0};
+        Privacy.runSync(() -> { throw new IllegalStateException("boom"); }, r -> { posted[0]++; r.run(); }, () -> posted[0] += 10);
+        check(posted[0] == 11, "a throwing join check still posts the follow-up once: " + posted[0]);
+        posted[0] = 0;
+        Privacy.runSync(() -> { }, r -> { posted[0]++; r.run(); }, () -> posted[0] += 10);
+        check(posted[0] == 11, "a normal join check posts the follow-up once: " + posted[0]);
     }
 }
