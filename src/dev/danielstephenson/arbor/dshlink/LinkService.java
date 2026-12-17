@@ -174,7 +174,8 @@ public final class LinkService {
 
     /**
      * Shutdown began: queue the signal and give the background thread up to a second and a half to send
-     * everything pending (the only place the game thread waits, and only while the server is stopping).
+     * everything pending. The game thread waits only in {@link #flush}: here, and after the save made while
+     * stopping.
      */
     public void stopping() {
         signal("stopping");
