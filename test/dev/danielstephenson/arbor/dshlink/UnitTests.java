@@ -30,6 +30,7 @@ public final class UnitTests {
         untrusted();
         hardening();
         purgeOnOptOut();
+        joinCheckAlwaysFinishes();
         System.out.println("unit tests: PASS (" + checks + " checks)");
     }
 
@@ -359,5 +360,15 @@ public final class UnitTests {
             svc.close();
             stub.http.stop(0);
         }
+    }
+
+    /** A join check that throws must still release the player (else nothing about them is ever sent). */
+    static void joinCheckAlwaysFinishes() {
+        int[] posted = {0};
+        Privacy.runSync(() -> { throw new IllegalStateException("boom"); }, r -> { posted[0]++; r.run(); }, () -> posted[0] += 10);
+        check(posted[0] == 11, "a throwing join check still posts the follow-up once: " + posted[0]);
+        posted[0] = 0;
+        Privacy.runSync(() -> { }, r -> { posted[0]++; r.run(); }, () -> posted[0] += 10);
+        check(posted[0] == 11, "a normal join check posts the follow-up once: " + posted[0]);
     }
 }

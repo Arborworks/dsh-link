@@ -155,7 +155,7 @@ final class Privacy {
         };
         boolean localOut = optedOut(id);
         try {
-            pool.execute(() -> {
+            pool.execute(() -> runSync(() -> {
                 try {
                     if (localOut) {
                         Map<String, Object> body = new java.util.LinkedHashMap<>();
@@ -171,10 +171,23 @@ final class Privacy {
                 } catch (IOException e) {
                     // offline: the local state stands
                 }
-                main.post(after);
-            });
+            }, main::post, after));
         } catch (RejectedExecutionException e) {
             after.run();
+        }
+    }
+
+    /**
+     * Runs the join check, then always hands {@code after} to the server thread, also when the check throws
+     * something unexpected: otherwise the player would stay "syncing" and nothing about them would ever be sent.
+     */
+    static void runSync(Runnable check, java.util.function.Consumer<Runnable> post, Runnable after) {
+        try {
+            check.run();
+        } catch (RuntimeException e) {
+            // the check failed: the local state stands, like an unreachable API
+        } finally {
+            post.accept(after);
         }
     }
 }
