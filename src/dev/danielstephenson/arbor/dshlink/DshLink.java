@@ -17,8 +17,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * dsh-link: links an Arbor server to Dan's Server Hosting. Uses only Arbor's public API (optional newer
- * methods are found by reflection, see {@link Reflect}); all HTTP runs on background threads.
+ * dsh-link: links an Arbor server to Dan's Server Hosting. Uses only Arbor's public API; all HTTP runs on
+ * background threads.
  * Off, with one log line, unless {@code DSH_API_URL} and {@code DSH_LINK_TOKEN} are set (see {@link LinkConfig}).
  */
 public final class DshLink implements ArborMod {

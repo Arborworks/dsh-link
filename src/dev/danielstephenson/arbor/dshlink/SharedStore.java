@@ -41,7 +41,10 @@ public interface SharedStore {
     /** Keys of a namespace that start with {@code prefix} (empty for all), at most {@code limit}. */
     CompletableFuture<List<KeyInfo>> list(String namespace, String prefix, int limit);
 
-    /** A store call failed; {@link #code()} is the API's error code or "unavailable". */
+    /**
+     * A store call failed; {@link #code()} is the API's error code ({@code http_<status>} if it gave none), or one
+     * of dsh-link's own: {@code unavailable}, {@code bad_namespace}, {@code opted_out}.
+     */
     class StoreException extends RuntimeException {
         private static final long serialVersionUID = 1L;
         private final String code;

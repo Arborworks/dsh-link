@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The one-command check for dsh-link: builds dsh-link.jar against an arbor checkout (composite build),
-# builds arbor's agent, runs the unit tests, then proves the mod on real 26.3 servers with a fake
+# builds arbor's agent, runs the unit tests, runs the HTTP client against a real uvicorn
+# (scripts/run-uvicorn-client-test.sh), then proves the mod on real 26.3 servers with a fake
 # dsh-api (scripts/run-dsh-link-test.sh), on fresh temporary worlds, deleted afterwards.
 #
 #   JAVA_HOME=<jdk 25> [ARBOR_REPO=<arbor checkout, default ../arbor, else ../mc-arbor>] [ARBOR_PORT=25605] ./check.sh
 #
 # Game files are never in this repo: MC_SERVER_JAR (default $ARBOR_DL/jar/server.jar, ARBOR_DL default
 # /root/scratch/arbor-dl). EULA: the server only starts if eula=true is in $ARBOR_EULA_FILE (a file you
-# accepted, default /root/scratch/arbor-server/eula.txt). ARBOR_SKIP_SERVER=1 stops after the unit tests.
+# accepted, default /root/scratch/arbor-server/eula.txt). ARBOR_SKIP_SERVER=1 stops after the
+# uvicorn test. UVICORN_PYTHON is a python that has uvicorn (default python3).
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 25}"

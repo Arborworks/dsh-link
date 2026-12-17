@@ -56,9 +56,10 @@ The token is read from the environment, else the config file, else `config/dsh-l
 
 ## Features
 
-- **Status and signals.** tps and mspt come from Arbor's `server.stats()` when the loader has it, else they are
-  measured from the tick hook: mspt is then the mean interval between tick starts (about 50 when healthy), not the
-  work inside a tick. `players_max` is `max-players` from `server.properties`.
+- **Status and signals.** tps and mspt come from Arbor's `server.stats()`, read every 100 ticks. Until its first
+  reading they are measured from the tick hook: mspt is then the mean interval between tick starts (about 50 when
+  healthy), not the work inside a tick. `players_max` is also taken from `server.stats()`, once, when the server has
+  started.
 - **`/warp set|go|list|del <name>`** in the shared `warps` namespace: every server of the tenant sees the same
   list. `go` teleports to the stored coordinates on the server where it runs.
 - **`SharedStore`** (`dev.danielstephenson.arbor.dshlink.SharedStore`): other mods list `dsh-link` in
@@ -85,12 +86,16 @@ The mod compiles against that checkout's `api` (composite build); no dependencie
 
 ```sh
 JAVA_HOME=/path/to/jdk-25 ./gradlew jar        # build/libs/dsh-link.jar
-JAVA_HOME=/path/to/jdk-25 ./gradlew unitTest   # JSON, backoff, bounded queue, API client, retry behaviour
-JAVA_HOME=/path/to/jdk-25 ./check.sh           # the gate: build + unit tests + real 26.3 servers
+JAVA_HOME=/path/to/jdk-25 ./gradlew unitTest   # JSON, queue, config, API client, retries, text cleaning, opt-out
+JAVA_HOME=/path/to/jdk-25 ./check.sh           # the gate: build + unit tests + real uvicorn + real 26.3 servers
 ```
 
-`check.sh` runs `tests/fake_api.py` (a stdlib fake of the contract that records every request) and two real
-servers (`ARBOR_PORT`, +1; the fake API on +2). On server `s1` a scripted client joins, sets the warp `base`,
+After the unit tests, `check.sh` runs the HTTP client against a real uvicorn (`tests/asgi_app.py`), so it needs a
+Python with uvicorn: `pip install uvicorn`, or `UVICORN_PYTHON=PATH` for another interpreter. It listens on loopback
+port 25620 (`UVICORN_TEST_PORT`). `ARBOR_SKIP_SERVER=1` stops after that step, without the real servers.
+
+The real-server part runs `tests/fake_api.py` (a stdlib fake of the contract that records every request) and two real
+servers (`ARBOR_PORT`, default 25605, and +1; the fake API on +2). On server `s1` a scripted client joins, sets the warp `base`,
 chats, is killed and leaves; the check asserts the API received hello, status with 1 then 0 players, the
 `empty` signal, join/leave/death events (no IPs), the chat message, the warp, and `stopping`. Server `s2` (same
 tenant) then relays an injected chat message and a client runs `/warp go base`, which works from the data

@@ -11,6 +11,7 @@
 #    leave / death, the chat message, the warp PUT, and the signal stopping.
 # 2. Server "s2" (second instance, same tenant): a chat message injected into the API shows up in its chat
 #    (relay), and a bot runs /warp go base: the warp set on s1 is read back through the API.
+#    Then a bot runs /dsh privacy off and is killed: no leave, death or chat about it may reach the API.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 25}"
